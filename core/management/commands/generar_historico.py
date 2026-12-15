@@ -166,16 +166,7 @@ class Command(BaseCommand):
 
         programados = []
         for _ in range(cantidad):
-            cliente, _, tipos = az.choices(self.clientes, weights=[c[1] for c in self.clientes])[0]
-            tipo = az.choice(tipos)
-            origen, destino, km, _, _ = ruta = az.choice(RUTAS)
-            s = SolicitudServicio.objects.create(
-                cliente=cliente, fecha_servicio=fecha, hora_servicio=datetime.time(*az.choice(HORAS)),
-                origen=origen, destino=destino, tipo_servicio='Traslado de personal',
-                prioridad=az.choice(['Alta', 'Media', 'Media', 'Baja']), tipo_vehiculo_requerido_id=tipo,
-                pasajeros=az.randint(*PASAJEROS[tipo]), duracion_horas=az.choice([8, 10]), km_estimados=km,
-            )
-            CambioSolicitud.objects.create(solicitud=s, campo='registro', valor_nuevo='Pendiente', motivo=MARCA)
+            s, ruta = self._nueva_solicitud(fecha)
             conteo['solicitudes'] += 1
 
             if az.random() < 0.04:
@@ -194,6 +185,20 @@ class Command(BaseCommand):
                 conteo[clave] += n
             self._fechar(s)
         return conteo
+
+    def _nueva_solicitud(self, fecha):
+        az = self.azar
+        cliente, _, tipos = az.choices(self.clientes, weights=[c[1] for c in self.clientes])[0]
+        tipo = az.choice(tipos)
+        origen, destino, km, _, _ = ruta = az.choice(RUTAS)
+        s = SolicitudServicio.objects.create(
+            cliente=cliente, fecha_servicio=fecha, hora_servicio=datetime.time(*az.choice(HORAS)),
+            origen=origen, destino=destino, tipo_servicio='Traslado de personal',
+            prioridad=az.choice(['Alta', 'Media', 'Media', 'Baja']), tipo_vehiculo_requerido_id=tipo,
+            pasajeros=az.randint(*PASAJEROS[tipo]), duracion_horas=az.choice([8, 10]), km_estimados=km,
+        )
+        CambioSolicitud.objects.create(solicitud=s, campo='registro', valor_nuevo='Pendiente', motivo=MARCA)
+        return s, ruta
 
     def _cancelar(self, s, motivo):
         anterior = s.estado_solicitud
