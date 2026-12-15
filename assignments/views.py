@@ -164,7 +164,7 @@ def asignar_manual_view(request, solicitud_id):
 @role_required('Administrador de operaciones')
 def completar_servicio_view(request, solicitud_id):
     """
-    Marca un servicio como completado, liberando al conductor y vehículo.
+    Cierra el servicio con su kilometraje final, liberando al conductor y vehículo.
     """
     solicitud = get_object_or_404(SolicitudServicio, request_id=solicitud_id)
     if solicitud.estado_solicitud != "Asignada":
@@ -172,15 +172,20 @@ def completar_servicio_view(request, solicitud_id):
         return redirect('assignments:solicitudes_pendientes')
 
     asignacion = asignacion_vigente(solicitud)
-    if asignacion:
-        km_final = request.POST.get('km_final') if request.method == 'POST' else None
-        completar_servicio(asignacion, km_final=int(km_final) if km_final and km_final.isdigit() else None, usuario=request.user)
-    else:
+    if not asignacion:
         solicitud.estado_solicitud = "Completada"
         solicitud.save()
+        messages.success(request, "Servicio completado.")
+        return redirect('assignments:solicitudes_pendientes')
 
-    messages.success(request, f"Servicio completado. Conductor y vehículo liberados con éxito.")
-    return redirect('assignments:solicitudes_pendientes')
+    sugerido = (asignacion.km_inicial or 0) + (solicitud.km_estimados or 0)
+    form = FinalizarForm(request.POST or None, km_inicial=asignacion.km_inicial,
+                         initial={'km_final': sugerido if asignacion.km_inicial is not None else None})
+    if request.method == 'POST' and form.is_valid():
+        completar_servicio(asignacion, km_final=form.cleaned_data['km_final'], usuario=request.user)
+        messages.success(request, "Servicio completado. Conductor y vehículo liberados con éxito.")
+        return redirect('assignments:solicitudes_pendientes')
+    return render(request, 'assignments/completar_servicio.html', {'asignacion': asignacion, 'form': form})
 
 
 @login_required

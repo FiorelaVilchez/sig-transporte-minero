@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+
+{% block title %}Completar servicio{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <a href="{% url 'assignments:solicitudes_pendientes' %}" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
+            <i class="bi bi-arrow-left"></i> Volver
+        </a>
+        <h2 class="mb-0 text-dark">Completar servicio</h2>
+    </div>
+    <div class="row justify-content-center">
+        <div class="col-lg-6">
+            <div class="card card-premium accent-header">
+                <div class="card-body p-4">
+                    {% with s=asignacion.solicitud %}
+                    <p class="mb-1 fw-bold">Servicio #{{ s.request_id }} · {{ s.cliente }}</p>
+                    <p class="text-muted small mb-3">
+                        {{ s.fecha_servicio|date:"d/m/Y" }} {{ s.hora_servicio|time:"H:i" }} · {{ s.origen }} - {{ s.destino }}<br>
+                        {{ asignacion.conductor }} · Unidad <span class="font-monospace">{{ asignacion.vehiculo.placa }}</span> · {{ asignacion.estado_operativo }}
+                    </p>
+                    {% endwith %}
+                    <form method="POST" novalidate>
+                        {% csrf_token %}
+                        <div class="row g-3 mb-3">
+                            <div class="col-6">
+                                <label class="form-label">Kilometraje inicial</label>
+                                <input type="text" class="form-control" value="{{ asignacion.km_inicial|default:'Sin registro' }}" disabled>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label" for="id_km_final">Kilometraje final</label>
+                                <input type="number" name="km_final" id="id_km_final" min="0" value="{{ form.km_final.value|default:'' }}"
+                                       class="form-control {% if form.km_final.errors %}is-invalid{% endif %}" required>
+                                {% for e in form.km_final.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+                            </div>
+                        </div>
+                        <p class="small text-muted">Al completar, el servicio pasa a Completado, se libera al conductor y a la unidad y se genera la valorización.</p>
+                        <button type="submit" class="btn btn-success"><i class="bi bi-check2-all me-1"></i>Completar servicio</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
