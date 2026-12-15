@@ -1,0 +1,221 @@
+{% extends 'base.html' %}
+
+{% block title %}Indicadores del Data Mart{% endblock %}
+
+{% block content %}
+<div class="container-fluid p-0">
+    {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+        </div>
+    {% endfor %}
+
+    <div class="cc-encabezado">
+        <div>
+            <div class="cc-eyebrow">{{ empresa_nombre }} · Data Mart del servicio de transporte</div>
+            <h1 class="mb-1">Indicadores de gerencia</h1>
+            <div class="cc-meta">
+                {% if ultima_carga %}
+                    Última carga: {{ ultima_carga.fecha|date:"d/m/Y, H:i" }} ({{ ultima_carga.origen }})
+                    <span class="cc-sep"></span>
+                    {{ ultima_carga.servicios }} servicios cerrados
+                {% else %}
+                    Fuente: esquema datamart (modelo estrella)
+                {% endif %}
+            </div>
+        </div>
+        {% if puede_cargar and not sin_postgresql %}
+        <form action="{% url 'dashboard:datamart_cargar' %}" method="POST">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-repeat me-1"></i>Actualizar Data Mart</button>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if sin_postgresql %}
+    <div class="cc-panel">
+        <p class="mb-0">El Data Mart funciona sobre PostgreSQL. Configure <code>DB_ENGINE=postgresql</code> en el archivo .env para usar esta vista.</p>
+    </div>
+    {% else %}
+
+    <form method="GET" class="cc-panel mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="desde">Desde</label>
+                <select name="desde" id="desde" class="form-select form-select-sm">
+                    <option value="">Inicio</option>
+                    {% for m in opciones.meses %}<option value="{{ m.valor }}" {% if seleccion.desde == m.valor %}selected{% endif %}>{{ m.nombre_mes }} {{ m.anio }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="hasta">Hasta</label>
+                <select name="hasta" id="hasta" class="form-select form-select-sm">
+                    <option value="">Último mes</option>
+                    {% for m in opciones.meses %}<option value="{{ m.valor }}" {% if seleccion.hasta == m.valor %}selected{% endif %}>{{ m.nombre_mes }} {{ m.anio }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1" for="cliente">Cliente</label>
+                <select name="cliente" id="cliente" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for c in opciones.clientes %}<option value="{{ c.sk_cliente }}" {% if seleccion.cliente == c.sk_cliente|stringformat:'s' %}selected{% endif %}>{{ c.razon_social }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1" for="ruta">Ruta</label>
+                <select name="ruta" id="ruta" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for r in opciones.rutas %}<option value="{{ r.sk_ruta }}" {% if seleccion.ruta == r.sk_ruta|stringformat:'s' %}selected{% endif %}>{{ r.nombre_ruta }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm flex-fill">Filtrar</button>
+                {% if filtrado %}<a href="{% url 'dashboard:datamart' %}" class="btn btn-outline-secondary btn-sm">Quitar</a>{% endif %}
+            </div>
+        </div>
+    </form>
+
+    {% with r=datos.resumen %}
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-xl-3">
+            <div class="cc-tile">
+                <div class="cc-tile-label">Servicios cerrados</div>
+                <div class="cc-tile-valor">{{ r.servicios }}</div>
+                <div class="cc-tile-pie"><span class="cc-dot neutro"></span>Completados o con incidencia</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="cc-tile">
+                <div class="cc-tile-label">KPI 1 · Ingreso generado</div>
+                <div class="cc-tile-valor"><span class="cc-tile-moneda">S/</span>{{ r.ingreso|floatformat:"2g" }}</div>
+                <div class="cc-tile-pie"><span class="cc-dot neutro"></span>S/ {{ r.ingreso_promedio|floatformat:"2g" }} por servicio</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="cc-tile">
+                <div class="cc-tile-label">KPI 2 · Servicios cumplidos</div>
+                <div class="cc-tile-valor">{% if r.cumplimiento is None %}—{% else %}{{ r.cumplimiento }} %{% endif %}</div>
+                <div class="cc-tile-pie">
+                    <span class="cc-dot {% if r.cumplimiento is None %}neutro{% elif r.cumplimiento >= 90 %}ok{% elif r.cumplimiento >= 75 %}atencion{% else %}critico{% endif %}"></span>
+                    {{ r.cumplidos }} de {{ r.servicios }} sin incidencia grave
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="cc-tile">
+                <div class="cc-tile-label">KPI 3 · Kilómetros recorridos</div>
+                <div class="cc-tile-valor">{{ r.km|floatformat:"0g" }}<span class="cc-tile-de"> km</span></div>
+                <div class="cc-tile-pie"><span class="cc-dot neutro"></span>{{ datos.por_conductor|length }} conductores · {{ datos.por_vehiculo|length }} unidades</div>
+            </div>
+        </div>
+    </div>
+    {% endwith %}
+
+    {% if not datos.resumen.servicios %}
+    <div class="cc-panel"><p class="cc-vacio mt-0">No hay servicios cerrados con los filtros elegidos.</p></div>
+    {% else %}
+
+    <div class="cc-seccion">KPI 1 · Ingreso por servicio</div>
+    <div class="row g-3 mb-3">
+        <div class="col-lg-5">
+            <div class="cc-panel h-100">
+                <div class="cc-panel-head">
+                    <div>
+                        <div class="cc-panel-titulo">Ingreso por cliente</div>
+                        <div class="cc-panel-sub">Monto valorizado y participación en el total</div>
+                    </div>
+                </div>
+                {% for c in datos.por_cliente %}
+                <div class="cc-fila-barra" title="{{ c.nombre }}: {{ c.servicios }} servicios">
+                    <div class="cc-fila-texto"><span>{{ c.nombre }}</span><span class="cc-num">S/ {{ c.ingreso|floatformat:"2g" }}<small>{{ c.participacion }} %</small></span></div>
+                    <div class="cc-track"><div class="cc-fill" style="width: {{ c.pct|stringformat:'s' }}%"></div></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="cc-panel h-100">
+                <div class="cc-panel-head">
+                    <div>
+                        <div class="cc-panel-titulo">Ingreso por mes</div>
+                        <div class="cc-panel-sub">Según la fecha del servicio</div>
+                    </div>
+                </div>
+                <div class="cc-columnas" role="img" aria-label="Ingreso por mes">
+                    {% for m in datos.por_mes %}
+                    <div class="cc-col" title="{{ m.nombre_mes }} {{ m.anio }}: S/ {{ m.ingreso|floatformat:'2g' }} en {{ m.servicios }} servicios">
+                        <div class="cc-col-area">
+                            <span class="cc-col-valor">{{ m.ingreso|floatformat:"0g" }}</span>
+                            <div class="cc-col-barra pasado" style="height: {{ m.pct|stringformat:'s' }}%;"></div>
+                        </div>
+                        <div class="cc-col-dia">{{ m.nombre_mes|slice:":3" }}<span>{{ m.servicios }} serv.</span></div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="cc-seccion">KPI 2 · Porcentaje de servicios cumplidos</div>
+    <div class="cc-panel mb-3">
+        <div class="cc-panel-head">
+            <div>
+                <div class="cc-panel-titulo">Cumplimiento por ruta</div>
+                <div class="cc-panel-sub">Servicios completados sobre servicios cerrados · ordenado de menor a mayor</div>
+            </div>
+            <div class="cc-leyenda">
+                <span><i class="cc-swatch" style="background:#16a34a"></i>90 % o más</span>
+                <span><i class="cc-swatch" style="background:#f59e0b"></i>75 a 89 %</span>
+                <span><i class="cc-swatch" style="background:#dc2626"></i>Menos de 75 %</span>
+            </div>
+        </div>
+        <ul class="cc-lista-riesgo">
+            {% for r in datos.por_ruta %}
+            <li>
+                <span>{{ r.nombre }} <small class="text-muted">({{ r.cumplidos }} de {{ r.servicios }})</small></span>
+                <span class="cc-estado {{ r.semaforo }}">{{ r.cumplimiento }} %</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="cc-seccion">KPI 3 · Productividad de la flota</div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="cc-panel h-100">
+                <div class="cc-panel-head">
+                    <div>
+                        <div class="cc-panel-titulo">Servicios por conductor</div>
+                        <div class="cc-panel-sub">Con kilómetros recorridos</div>
+                    </div>
+                </div>
+                {% for c in datos.por_conductor %}
+                <div class="cc-fila-barra" title="{{ c.nombre }}: S/ {{ c.ingreso|floatformat:'2g' }}">
+                    <div class="cc-fila-texto"><span>{{ c.nombre }}</span><span class="cc-num">{{ c.servicios }}<small>{{ c.km|floatformat:"0g" }} km</small></span></div>
+                    <div class="cc-track"><div class="cc-fill" style="width: {{ c.pct|stringformat:'s' }}%"></div></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="cc-panel h-100">
+                <div class="cc-panel-head">
+                    <div>
+                        <div class="cc-panel-titulo">Servicios por unidad</div>
+                        <div class="cc-panel-sub">Con ingreso generado</div>
+                    </div>
+                </div>
+                {% for v in datos.por_vehiculo %}
+                <div class="cc-fila-barra" title="{{ v.tipo_unidad }}: {{ v.km|floatformat:'0g' }} km">
+                    <div class="cc-fila-texto"><span>{{ v.nombre }} <small class="text-muted">{{ v.tipo_unidad }}</small></span><span class="cc-num">{{ v.servicios }}<small>S/ {{ v.ingreso|floatformat:"2g" }}</small></span></div>
+                    <div class="cc-track"><div class="cc-fill" style="width: {{ v.pct|stringformat:'s' }}%"></div></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

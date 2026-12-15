@@ -217,3 +217,6 @@ if RENDER_EXTERNAL_HOSTNAME:
 
 # Nombre de la empresa que se muestra en el centro de control y la portada.
 EMPRESA_NOMBRE = config('EMPRESA_NOMBRE', default='Transportes Kallpa Andina S.A.C.')
+
+# Horas que se considera vigente una carga del Data Mart antes de recargarlo al abrir la vista de indicadores.
+DATAMART_HORAS_VIGENCIA = config('DATAMART_HORAS_VIGENCIA', default=24, cast=int)
