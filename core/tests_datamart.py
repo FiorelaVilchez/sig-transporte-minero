@@ -6,10 +6,14 @@ from unittest import skipUnless
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
-from django.test import TestCase
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from assignments.models import Asignacion
 from billing.models import Valorizacion
+from core.models import PerfilUsuario
+from dashboard import datamart
 from drivers.models import Conductor
 from service_requests.models import CambioSolicitud, SolicitudServicio
 from trucks.models import Vehiculo
@@ -85,3 +89,61 @@ class DataMartTests(TestCase):
         self.assertEqual(self.uno('SELECT count(*) FROM datamart.fact_servicio')[0], antes)
         self.assertGreater(self.uno('SELECT sum(km_recorridos) FROM datamart.fact_servicio')[0], 0)
         self.assertGreaterEqual(self.uno('SELECT min(monto_total) FROM datamart.fact_servicio')[0], Decimal('0'))
+
+
+@skipUnless(connection.vendor == 'postgresql', 'El Data Mart solo se carga en PostgreSQL')
+class IndicadoresDataMartTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command('seed_data', stdout=StringIO())
+        call_command('generar_historico', '--desde', '2026-07-01', '--hasta', '2026-07-21', stdout=StringIO())
+        call_command('cargar_datamart', stdout=StringIO())
+        cls.usuarios = {}
+        for rol in ('Gerencia', 'Supervisor', 'Finanzas'):
+            usuario = User.objects.create_user(f'prueba_{rol.lower()}', password='x')
+            PerfilUsuario.objects.update_or_create(usuario=usuario, defaults={'rol': rol})
+            cls.usuarios[rol] = usuario
+
+    def entrar(self, rol):
+        self.client.force_login(self.usuarios[rol])
+
+    def test_los_indicadores_coinciden_con_el_sistema(self):
+        self.entrar('Gerencia')
+        respuesta = self.client.get(reverse('dashboard:datamart'))
+        self.assertEqual(respuesta.status_code, 200)
+        resumen = respuesta.context['datos']['resumen']
+        cerrados = Asignacion.objects.filter(estado_operativo__in=['Completado', 'Con incidencia']).count()
+        completados = Asignacion.objects.filter(estado_operativo='Completado').count()
+        self.assertEqual(resumen['servicios'], cerrados)
+        self.assertEqual(resumen['cumplidos'], completados)
+        self.assertEqual(resumen['ingreso'], sum(v.total for v in Valorizacion.objects.all()))
+        por_cliente = respuesta.context['datos']['por_cliente']
+        self.assertEqual(sum(c['servicios'] for c in por_cliente), cerrados)
+
+    def test_filtros_por_ruta_y_valores_invalidos(self):
+        self.entrar('Gerencia')
+        opciones = datamart.opciones_filtro()
+        ruta = opciones['rutas'][0]
+        respuesta_ruta = self.client.get(reverse('dashboard:datamart'), {'ruta': ruta['sk_ruta']})
+        self.assertEqual([r['nombre'] for r in respuesta_ruta.context['datos']['por_ruta']], [ruta['nombre_ruta']])
+        respuesta = self.client.get(reverse('dashboard:datamart'), {'ruta': '9999', 'desde': 'x; DROP'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(respuesta.context['filtrado'])
+
+    def test_actualizar_registra_la_carga_y_solo_para_roles_permitidos(self):
+        self.entrar('Supervisor')
+        self.assertEqual(self.client.get(reverse('dashboard:datamart')).status_code, 200)
+        self.client.post(reverse('dashboard:datamart_cargar'))
+        self.assertEqual(datamart.ultima_carga()['origen'], 'comando')
+        self.entrar('Gerencia')
+        self.client.post(reverse('dashboard:datamart_cargar'))
+        self.assertEqual(datamart.ultima_carga()['origen'], 'manual')
+        self.entrar('Finanzas')
+        self.assertEqual(self.client.get(reverse('dashboard:datamart')).status_code, 403)
+
+    @override_settings(DATAMART_HORAS_VIGENCIA=0)
+    def test_se_recarga_solo_si_esta_desactualizado(self):
+        self.assertTrue(datamart.cargar_si_esta_desactualizado())
+        self.assertEqual(datamart.ultima_carga()['origen'], 'automática')
+        with self.settings(DATAMART_HORAS_VIGENCIA=24):
+            self.assertFalse(datamart.cargar_si_esta_desactualizado())

@@ -10,11 +10,13 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.http import HttpResponse, Http404
 from django.conf import settings
+from django.db import connection
 
 from alerts.services import escanear_documentos_y_generar_alertas
 from core.decorators import role_required
 from documents.services import recalcular_estados_documentales
 
+from . import datamart
 from .exports import exportar_todos_los_csv_a_disco
 from .forms import ReporteGerencialForm
 from .models import CapturaReporte, ReporteGerencial
@@ -242,3 +244,59 @@ def reportes_descargar_zip(request):
     response = HttpResponse(zip_buffer.getvalue(), content_type='application/zip')
     response['Content-Disposition'] = 'attachment; filename="reportes_powerbi.zip"'
     return response
+
+
+def _filtros_indicadores(params, opciones):
+    meses = {f"{m['anio']}-{m['mes']:02d}": (m['anio'], m['mes']) for m in opciones['meses']}
+    clientes = {str(c['sk_cliente']) for c in opciones['clientes']}
+    rutas = {str(r['sk_ruta']) for r in opciones['rutas']}
+    seleccion = {
+        'desde': params.get('desde', '') if params.get('desde') in meses else '',
+        'hasta': params.get('hasta', '') if params.get('hasta') in meses else '',
+        'cliente': params.get('cliente', '') if params.get('cliente') in clientes else '',
+        'ruta': params.get('ruta', '') if params.get('ruta') in rutas else '',
+    }
+    filtros = {
+        'desde': meses.get(seleccion['desde']),
+        'hasta': meses.get(seleccion['hasta']),
+        'cliente': int(seleccion['cliente']) if seleccion['cliente'] else None,
+        'ruta': int(seleccion['ruta']) if seleccion['ruta'] else None,
+    }
+    return filtros, seleccion
+
+
+@role_required('Administrador de operaciones', 'Supervisor', 'Gerencia')
+def datamart_indicadores(request):
+    puede_cargar = request.user.perfilusuario.rol in ('Administrador de operaciones', 'Gerencia')
+    if connection.vendor != 'postgresql':
+        return render(request, 'dashboard/datamart_indicadores.html', {'sin_postgresql': True})
+
+    if datamart.cargar_si_esta_desactualizado():
+        messages.info(request, 'El Data Mart estaba desactualizado y se volvió a cargar con los datos del sistema.')
+
+    opciones = datamart.opciones_filtro()
+    filtros, seleccion = _filtros_indicadores(request.GET, opciones)
+    for m in opciones['meses']:
+        m['valor'] = f"{m['anio']}-{m['mes']:02d}"
+    context = {
+        'datos': datamart.indicadores(filtros),
+        'opciones': opciones,
+        'seleccion': seleccion,
+        'filtrado': any(seleccion.values()),
+        'ultima_carga': datamart.ultima_carga(),
+        'puede_cargar': puede_cargar,
+    }
+    return render(request, 'dashboard/datamart_indicadores.html', context)
+
+
+@role_required('Administrador de operaciones', 'Gerencia')
+def datamart_cargar(request):
+    if request.method == 'POST' and connection.vendor == 'postgresql':
+        filas = datamart.cargar('manual')
+        messages.success(
+            request,
+            f"Data Mart actualizado: {filas['fact_servicio']} servicios cerrados cargados, "
+            f"{filas['dim_cliente']} clientes, {filas['dim_ruta']} rutas, "
+            f"{filas['dim_conductor']} conductores y {filas['dim_vehiculo']} unidades.",
+        )
+    return redirect('dashboard:datamart')

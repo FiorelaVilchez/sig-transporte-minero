@@ -51,7 +51,8 @@ class Command(BaseCommand):
         self.stdout.write(f'  Servicios cerrados que pasan al Data Mart: {cerrados}')
         self.stdout.write(f'  Descartadas (programadas, en ruta o canceladas): {total - cerrados}')
         self.stdout.write(f'  Kilometrajes incompletos corregidos a 0: {km_corregidos}')
-        filas = cargar_datamart()
+        from dashboard.datamart import cargar
+        filas = cargar('comando')
         self.stdout.write('Tablas cargadas en el esquema datamart:')
         for tabla, n in filas.items():
             self.stdout.write(f'  {tabla}: {n} filas')

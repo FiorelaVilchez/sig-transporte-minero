@@ -89,6 +89,11 @@
                             <i class="bi bi-bar-chart-line"></i> Centro de control
                         </a>
                     </li>
+                    <li>
+                        <a href="{% url 'dashboard:datamart' %}" class="sidebar-link {% if request.resolver_match.url_name == 'datamart' %}active{% endif %}">
+                            <i class="bi bi-database"></i> Indicadores (Data Mart)
+                        </a>
+                    </li>
                     {% endif %}
 
                     <!-- Conductores y Vehículos: Administrador de operaciones, Supervisor -->
