@@ -33,3 +33,14 @@ SELECT id_carga, fecha, origen, servicios
 FROM datamart.registro_carga
 ORDER BY id_carga DESC;
 ```
+
+## Datos de demostración al día
+
+Si la base de demostración quedó con fechas pasadas (el Centro de control aparece vacío), se pone al día con:
+
+```
+python manage.py actualizar_operacion
+python manage.py cargar_datamart
+```
+
+`actualizar_operacion` cierra los servicios atrasados, registra la operación desde el último día con datos hasta ayer, programa los próximos 6 días y saca a ruta los servicios de hoy. Solo completa los días que faltan, así que se puede ejecutar cada vez que se vaya a usar el sistema.

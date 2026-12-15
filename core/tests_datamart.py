@@ -147,3 +147,28 @@ class IndicadoresDataMartTests(TestCase):
         self.assertEqual(datamart.ultima_carga()['origen'], 'automática')
         with self.settings(DATAMART_HORAS_VIGENCIA=24):
             self.assertFalse(datamart.cargar_si_esta_desactualizado())
+
+
+class ActualizarOperacionTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command('seed_data', stdout=StringIO())
+
+    def test_deja_la_operacion_al_dia_sin_duplicar(self):
+        hoy = datetime.date.today()
+        call_command('actualizar_operacion', stdout=StringIO())
+        atrasadas = SolicitudServicio.objects.filter(
+            fecha_servicio__lt=hoy, estado_solicitud__in=['Pendiente', 'Asignada', 'Reprogramada'])
+        self.assertFalse(atrasadas.exists())
+        self.assertFalse(Asignacion.objects.filter(
+            solicitud__fecha_servicio__lt=hoy, estado_operativo__in=['Programado', 'Listo para salir', 'En ruta']).exists())
+        self.assertTrue(Asignacion.objects.filter(
+            solicitud__fecha_servicio__gt=hoy, estado_operativo='Programado').exists())
+        for a in Asignacion.objects.filter(estado_operativo='En ruta'):
+            self.assertEqual(a.conductor.estado, 'Ocupado')
+        completadas = SolicitudServicio.objects.filter(estado_solicitud='Completada')
+        self.assertEqual(Valorizacion.objects.filter(solicitud__in=completadas).count(), completadas.count())
+
+        total = SolicitudServicio.objects.count()
+        call_command('actualizar_operacion', stdout=StringIO())
+        self.assertEqual(SolicitudServicio.objects.count(), total)
