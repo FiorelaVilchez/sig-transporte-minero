@@ -173,6 +173,14 @@ class ActualizarOperacionTests(TestCase):
         call_command('actualizar_operacion', stdout=StringIO())
         self.assertEqual(SolicitudServicio.objects.count(), total)
 
+    def test_los_servicios_programados_de_hoy_salen_a_ruta(self):
+        call_command('actualizar_operacion', stdout=StringIO())
+        programado = Asignacion.objects.filter(estado_operativo='Programado').first()
+        SolicitudServicio.objects.filter(pk=programado.solicitud_id).update(fecha_servicio=datetime.date.today())
+        call_command('actualizar_operacion', stdout=StringIO())
+        programado.refresh_from_db()
+        self.assertEqual(programado.estado_operativo, 'En ruta')
+
     def test_el_administrador_completa_con_kilometraje(self):
         call_command('actualizar_operacion', stdout=StringIO())
         admin = User.objects.create_user('prueba_admin', password='x')
