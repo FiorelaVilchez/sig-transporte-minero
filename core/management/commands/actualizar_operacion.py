@@ -130,17 +130,19 @@ class Command(GenerarHistorico):
         return len(atrasadas)
 
     def _hoy(self):
-        if SolicitudServicio.objects.filter(fecha_servicio=self.hoy).exists():
-            return Asignacion.objects.filter(solicitud__fecha_servicio=self.hoy, estado_operativo='En ruta').count()
-        en_ruta = 0
+        """Los servicios de hoy salen de madrugada: a esta hora ya están en ruta."""
         with transaction.atomic():
-            for _ in range(self.azar.randint(2, 3)):
-                s, _ = self._nueva_solicitud(self.hoy)
-                resultado = asignar_automaticamente(s)
-                if resultado['exito']:
-                    self._salir(resultado['asignacion'])
-                    en_ruta += 1
-        return en_ruta
+            if not SolicitudServicio.objects.filter(fecha_servicio=self.hoy).exists():
+                for _ in range(self.azar.randint(2, 3)):
+                    self._nueva_solicitud(self.hoy)
+            for s in SolicitudServicio.objects.filter(fecha_servicio=self.hoy, estado_solicitud__in=ABIERTAS):
+                a = asignacion_vigente(s)
+                if not a or a.estado_operativo == 'Con incidencia':
+                    resultado = asignar_automaticamente(s)
+                    a = resultado['asignacion'] if resultado['exito'] else None
+                if a and a.estado_operativo in ('Programado', 'Listo para salir'):
+                    self._salir(a)
+        return Asignacion.objects.filter(solicitud__fecha_servicio=self.hoy, estado_operativo='En ruta').count()
 
     def _programar(self, dia):
         media = 2.0 * (0.6 if dia.weekday() == 6 else 1)
